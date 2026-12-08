@@ -99,20 +99,21 @@ function drawNav() {
   const okGroup = {Counter: true, "Guest services": role !== "Ticket Staff", Supervisor: role === "Supervisor"};
   $("#navigation").innerHTML = navGroups.map(([group, links]) => {const ok = okGroup[group];
     const label = group === "Supervisor" ? "Supervisor": group;
+    if (group === "Counter" && !mayManage()) links = [...links, ["messages", "Messages to supervisor", "message"]];
     if (!ok) return `<div class="nav-group"><span class="nav-label">${label} (locked)</span><p class="nav-locked-note">${icon("lock")} ${group === "Supervisor" ? "Supervisors only": "Guest Services and Supervisors only"}</p></div>`;
-    return `<div class="nav-group"><span class="nav-label">${label}</span>${links.map(([id, text, glyph]) =>`<button class="nav-link" data-do="nav" data-id="${id}" ${navKeys[id] ?`title="Shortcut ${navKeys[id]}" aria-keyshortcuts="${navKeys[id]}"`: ""} ${active === id ? 'aria-current="page"': ""}>${icon(glyph)}${text}${id === "messages" ? messageBadge(): ""}${navKeys[id] ?`<kbd class="nav-key">${navKeys[id]}</kbd>`: ""}</button>`).join("")}</div>`;}).join("");
+    return `<div class="nav-group"><span class="nav-label">${label}</span>${links.map(([id, text, glyph]) =>`<button class="nav-link" data-do="nav" data-id="${id}" ${navKeys[id] ?`title="Shortcut ${navKeys[id]}" aria-keyshortcuts="${navKeys[id]}"`: ""} ${active === id ? 'aria-current="page"': ""}>${icon(glyph)}${text}${id === "messages" && mayManage() ? messageBadge(): ""}${navKeys[id] ?`<kbd class="nav-key">${navKeys[id]}</kbd>`: ""}</button>`).join("")}</div>`;}).join("");
   document.body.dataset.role = role;
   $("#account-role").textContent = activeAccount.label;
   $("#help-link").toggleAttribute("aria-current", page === "help");
   if (page === "help") $("#help-link").setAttribute("aria-current", "page");
   $("#location").innerHTML = (onSale() ? `<span class="muted">${order()?.kind === "food" ? "Concessions": "Ticket sales"}</span>${icon("chevron")}`: "")
-    + e(page === "dashboard" ? activeAccount.label + " dashboard": labels[page]);
+    + e(page === "dashboard" ? activeAccount.label + " dashboard": page === "messages" && !mayManage() ? "Messages to supervisor" : labels[page]);
   document.body.classList.toggle("manager", mayManage());
 }
 function openPage(next, focus = true) {
   if (!activeAccount) return;
   if (["admissions", "bookings", "cases", "exchanges", "devices", "device"].includes(next) && role === "Ticket Staff") { notify("Sign in as Guest Services or Supervisor to use this area."); return; }
-  if (["messages", "screenings", "move", "schedule", "employees", "access", "approvals", "analytics", "audit", "till"].includes(next) && !mayManage()) {
+  if (["screenings", "move", "schedule", "employees", "access", "approvals", "analytics", "audit", "till"].includes(next) && !mayManage()) {
     notify("Sign in as Supervisor to manage this area.");
     return;
   }

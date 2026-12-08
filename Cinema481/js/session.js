@@ -26,6 +26,8 @@ function showSignedInAccount(account) {
   $("#skip-workspace").hidden = !account;
   window.scrollTo(0, 0);
   if (account) {
+    if (!storageUnavailable) loadWorkspace();
+    loadStaffMessages();
     openPage("dashboard");
     idleSession.arm();
     return;

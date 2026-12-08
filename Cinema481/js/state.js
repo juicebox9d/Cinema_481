@@ -224,12 +224,15 @@ function readStaffMessageRecord(raw) {
 }
 function loadStaffMessages() {
   try {
+    const savedMessages = new Map();
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
       if (!key?.startsWith(staffMessagePrefix)) continue;
       const message = readStaffMessageRecord(localStorage.getItem(key));
-      if (message) staffMessages.set(message.id, message);
+      if (message) savedMessages.set(message.id, message);
     }
+    staffMessages.clear();
+    for (const [id, message] of savedMessages) staffMessages.set(id, message);
   } catch { /* A send attempt shows a storage error if this browser blocks it. */ }
 }
 function storeStaffMessage(message) {

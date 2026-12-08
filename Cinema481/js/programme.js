@@ -54,7 +54,8 @@ function dashboard() {
   const fault = db.screens.find(s => s.date === today && halls[s.hall].fault);
   if (fault) notices.push(noticeLink("warning", "warn", halls[fault.hall].name + " unavailable",`${films[fault.film].name} · ${timeLabel(fault.time)}`, mayManage() ? "edit-move": "staff-fault", fault.id));
   if (serviceAccess() && db.devices["HA-01"].state !== "Available" && db.devices["HA-01"].state !== "Issued") notices.push(noticeLink("devices", "warn", "HA-01 needs attention", db.devices["HA-01"].support ? "Support requested": "Hearing-assist device needs charging", "device", "HA-01"));
-  if (mayManage() && db.requests.some(r => r.status === "Pending")) notices.push(noticeLink("approval", "", "Requests awaiting review", db.requests.filter(r => r.status === "Pending").length + " pending", "go", "approvals"));
+  const pendingCount = mayManage() ? approvalEntries().filter(([, request]) => request.status === "Pending").length : 0;
+  if (pendingCount) notices.push(noticeLink("approval", "", "Requests awaiting review", pendingCount + " pending", "go", "approvals"));
   const film = films[featuredMovie];
   const hasDraft = order() && !order().issued;
   return `<div class="quick" aria-label="Quick actions">${quick.map(([glyph, title, desc, id]) =>`<button data-do="nav" data-id="${id}"><span class="quick-icon">${icon(glyph)}</span><span><strong>${title}</strong><small>${desc}</small></span></button>`).join("")}</div>
@@ -65,7 +66,8 @@ function dashboard() {
     <div aria-live="polite"><strong class="feature-title">${e(film.name)}</strong><span class="feature-meta">${film.rating} · ${film.time} min</span></div>
     <div class="time-slots" aria-label="Featured movie showtimes">${quickShowtimes(featuredMovie)}</div>
     <div class="actions">${button("Start a sale", "new", "ticket", {kind: "primary", glyph: "ticket"})}
-      ${hasDraft ? button("Current order", "resume-active", "", {kind: "light"}): ""}</div></div>${posterStage(featuredMovie, "dashboard")}</section>
+      ${hasDraft ? button("Current order", "resume-active", "", {kind: "light"}): ""}
+      ${mayManage() ? "" : button("Send message", "compose-staff-message", "", {kind: "light", glyph: "message"})}</div></div>${posterStage(featuredMovie, "dashboard")}</section>
     <div class="dashboard-secondary">${panel("Today’s screenings", showing, button("Browse movies", "nav", "movies", {kind: "slim"}), "flush")}
     <div>${panel("Needs attention", notices.join("") || '<p class="empty">No open equipment or screening issues.</p>', "", "flush")}</div></div>`;
 }

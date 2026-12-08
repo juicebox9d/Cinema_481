@@ -42,7 +42,7 @@ function caseQueue(items) {
   return items.map(item =>`<button class="notice-row case-row" data-do="open-case" data-id="${e(item.id)}">
     <span class="notice-icon ${item.status === "Waiting for supervisor" ? "warn": ""}">${icon(item.kind === "device" ? "devices": "message")}</span>
     <span><strong>${e(item.id)} · ${e(caseKinds[item.kind])}${item.ref ? " · " + e(item.ref): ""}</strong><small>${e(item.note)}</small></span>
-    ${status(item.status, item.status === "Resolved" ? "good": item.status === "Waiting for supervisor" ? "warn": "")}${icon("chevron")}</button>`).join("");
+    ${status(item.status, item.status === "Resolved" ? "good": ["Waiting for supervisor", "Needs details"].includes(item.status) ? "warn": "")}${icon("chevron")}</button>`).join("");
 }
 function casesView() {
   const active = db.cases.filter(item => item.status !== "Resolved");
@@ -87,7 +87,7 @@ function openCase(id) {
     ${routes ?`<div class="actions">${routes}</div>`: ""}
     ${active ?`<div><label class="field-label" for="case-resolution">Resolution or handoff note</label>
       <textarea id="case-resolution" maxlength="280" rows="2"></textarea></div>${notice("", "bad", "case-error")}`: ""}</div>`,
-    button("Close", "close-dialog") + (active ? button(item.status === "Waiting for supervisor" ? "Supervisor notified": "Ask supervisor", "case-escalate", id, {disabled: item.status === "Waiting for supervisor"})
+    button("Close", "close-dialog") + (active ? button(item.status === "Waiting for supervisor" ? "Supervisor notified" : item.status === "Needs details" ? "Send more details" : "Ask supervisor", "case-escalate", id, {disabled: item.status === "Waiting for supervisor"})
       + button("Mark resolved", "case-resolve", id, {kind: "primary", glyph: "check"}): ""), true);
 }
 function recordCaseOutcome(id, escalate = false) {
@@ -96,9 +96,15 @@ function recordCaseOutcome(id, escalate = false) {
   const note = $("#case-resolution").value.trim();
   if (!note) { fieldProblem("case-resolution", "Enter a short note about the action taken or help needed.", "case-error"); return; }
   if (escalate) {
-    item.status = "Waiting for supervisor";
     const linked = liveBooking(item.ref);
-    db.requests.push({kind: "Guest case", caseId: id, title: id + " · " + caseKinds[item.kind], detail: item.note + " Handoff: " + note, screen: linked?.screen || "", status: "Pending", notes: ""});
+    const awaitingDetails = db.requests.find(request => request.caseId === id && request.status === "Needs details");
+    if (awaitingDetails) {
+      awaitingDetails.detail += "\n\nAdditional details: " + note;
+      awaitingDetails.status = "Pending";
+    } else {
+      db.requests.push({kind: "Guest case", caseId: id, title: id + " · " + caseKinds[item.kind], detail: item.note + " Handoff: " + note, screen: linked?.screen || "", status: "Pending", notes: ""});
+    }
+    item.status = "Waiting for supervisor";
   } else {
     resolveGuestCase(item, note);
   }
@@ -371,6 +377,7 @@ function comparisonView() {
 }
 function compareResults() {
   const refs = [comparison.first, comparison.second], tickets = refs.map(ref => db.bookings[ref]), shows = tickets.map(t => screenBy(t.screen));
+  const request = db.requests[db.comparisons[refs.slice().sort().join("|")]];
   const values = [
     ["Film", ...shows.map(s => films[s.film].name)], ["Date", ...shows.map(s => fullDate(s.date))],
     ["Time", ...shows.map(s => timeLabel(s.time))], ["Theatre", ...shows.map(s => halls[s.hall].name)],
@@ -386,7 +393,10 @@ function compareResults() {
   return panel("Booking comparison",`<div class="table-scroll"><table><thead><tr><th scope="col">Details</th>${refs.map((ref, i) =>`<th scope="col">${e(ref)}<br>${tickets[i].screen === comparison.screen ? status("Matches current screening", "good"): status("Different screening", "warn")}</th>`).join("")}</tr></thead>
     <tbody>${values.map(([label, a, b]) =>`<tr${a !== b ? ' class="match"': ""}><th scope="row">${label}</th><td>${e(a)}</td><td>${e(b)}</td></tr>`).join("")}</tbody></table></div>
     <div class="stack" style="padding:10px 12px">${notice(next, matched.length === 1 ? "good": "warn")}
-    <div class="actions">${button("Request supervisor help", "escalate", "", {kind: "light", glyph: "approval"})}${button("Open a case", "new-case", "seat|" + refs[0], {kind: "slim"})}</div></div>`, "", "flush");
+    ${request ? status(request.status, approvalTone(request.status)) : ""}
+    ${request?.notes ? notice("Supervisor note · " + request.notes) : ""}
+    ${request?.status === "Needs details" ? field("Additional details", "comparison-details", "", "text", 'maxlength="280" required') + notice("", "bad", "comparison-details-error") : ""}
+    <div class="actions">${!request || request.status === "Needs details" ? button(request ? "Send more details" : "Request supervisor help", "escalate", "", {kind: "light", glyph: "approval"}) : ""}${button("Open a case", "new-case", "seat|" + refs[0], {kind: "slim"})}</div></div>`, "", "flush");
 }
 function compareBookings() {
   const first = dataValue($("#compare-first").value), second = dataValue($("#compare-second").value);
@@ -401,14 +411,29 @@ function compareBookings() {
   comparison.show = true; render();
 }
 function escalateComparison() {
+  if (!serviceAccess() || !comparison.show) return;
   const key = [comparison.first, comparison.second].sort().join("|");
-  if (db.comparisons[key] !== undefined) { notify("A supervisor request already exists for these bookings."); return; }
+  const request = db.requests[db.comparisons[key]];
+  if (request) {
+    if (request.status !== "Needs details") return;
+    const note = $("#comparison-details")?.value.trim();
+    if (!note || note.length > 280) {
+      fieldProblem("comparison-details", "Enter up to 280 characters about the dispute.", "comparison-details-error");
+      return;
+    }
+    request.detail += "\n\nAdditional details: " + note;
+    request.status = "Pending";
+    logEvent("Sent more details for bookings " + comparison.first + " and " + comparison.second);
+    render(true); notify("Details sent. The request is back in the Approval queue.");
+    return;
+  }
   const show = screenBy(comparison.screen);
   db.comparisons[key] = db.requests.length;
   db.requests.push({kind: "Booking", title:`Seat dispute · ${comparison.first} and ${comparison.second}`,
     detail:`Compare these bookings against ${films[show.film].name}, ${screenText(show)}.`,
     refs: [comparison.first, comparison.second], screen: show.id, status: "Pending", notes: ""});
-  logEvent("Requested supervisor review for bookings " + comparison.first + " and " + comparison.second); notify("Supervisor request recorded.");
+  logEvent("Requested supervisor review for bookings " + comparison.first + " and " + comparison.second);
+  render(true); notify("Supervisor request recorded.");
 }
 function deviceStatus(device) {
   if (device.state === "Issued") return status("With guest", "good");

@@ -4,7 +4,7 @@
 
 const helpItems = [
   ["Find a movie", "Search by title or choose a showtime on the dashboard. Press Alt+M to open Movies and focus the search."],
-  ["Message a supervisor", "Open the theatre alert and choose Send message to supervisor. Sign in as Supervisor to see the message on the dashboard or in Staff messages. An open Supervisor tab in the same browser updates automatically."],
+  ["Message a supervisor", "From either staff dashboard, choose Send message. For a decision, select Request supervisor review. Check the result under Messages to supervisor. The Supervisor receives messages and requests in the same browser and site."],
   ["Pause a sale", "Use Save & pause order in the order summary. Open Saved orders and choose Resume. Press Alt+R to jump to Saved orders."],
   ["Check admission", "Choose Guest Services, open Admissions and enter the reference under the ticket QR code. T1042-H2 is a training ticket. Alt+V opens Admissions."],
   ["Print or show a ticket", "After payment, the print screen shows a demo QR and entry reference for each seat. Print ticket runs the demo print and shows confirmation."],
@@ -99,7 +99,8 @@ const actions = {
   "device-test": deviceTest, "test-result": testResult, "device-support": deviceSupport, "save-support": saveSupport,
   "move-filter": () => { moveFilter = !moveFilter; render(true); }, "edit-move": id => { if (dialog.open) dialog.close(); chosenMove = id; chosenHall = ""; chosenTime = ""; openPage("move"); },
   "pick-hall": id => { chosenHall = id; chosenTime = ""; render(true); }, "pick-alt": arg => { [chosenHall, chosenTime] = arg.split("|"); render(true); }, "staff-fault": staffFault, "confirm-move": verifyMove, "save-move": saveMove,
-  "send-staff-message": sendStaffMessage, "read-staff-message": openStaffMessage,
+  "compose-staff-message": () => composeStaffMessage(), "send-staff-message": sendStaffMessage, "read-staff-message": openStaffMessage,
+  "message-more-details": staffMessageDetails, "send-message-details": sendStaffMessageDetails,
   "edit-access": id => { chosenEmployee = Number(id); openPage("access"); }, "save-access": saveAccess,
   week: delta => { calendarOffset = Number(delta) ? calendarOffset + Number(delta): 0; render(true); }, shift: shiftDialog, "save-shift": saveShift,
   "till-close": () => closeTill(false), "till-case": () => closeTill(true), "till-recount": () => { tillResult = null; render(true); $("#till-count")?.focus(); }, "till-reset": () => { tillLog().closed = null; tillResult = null; tillCount = ""; persist(); render(true); },
@@ -125,7 +126,7 @@ document.addEventListener("input", event => {
     event.target.removeAttribute("aria-invalid"); event.target.removeAttribute("aria-describedby");
     $("#payment-dialog-error", dialog).textContent = "";
   }
-  if (id === "staff-message-text" && event.target.hasAttribute("aria-invalid")) {
+  if (["staff-message-subject", "staff-message-text"].includes(id) && event.target.hasAttribute("aria-invalid")) {
     event.target.removeAttribute("aria-invalid");
     event.target.removeAttribute("aria-describedby");
     $("#staff-message-error").textContent = "";
@@ -146,13 +147,20 @@ document.addEventListener("change", event => {
   }
 });
 window.addEventListener("storage", event => {
+  const reviewingBookings = page === "bookings" && comparison.show && !document.activeElement?.closest?.("input, select");
+  if (event.key === storageKey && activeAccount && !dialog.open && (["dashboard", "approvals", "cases"].includes(page) || reviewingBookings) && !storageUnavailable) {
+    loadWorkspace();
+    render(true);
+    return;
+  }
   if (!event.key?.startsWith(staffMessagePrefix)) return;
   const id = event.key.slice(staffMessagePrefix.length);
   const existing = staffMessages.has(id);
   const message = readStaffMessageRecord(event.newValue);
   if (message) staffMessages.set(id, message);
   else staffMessages.delete(id);
-  refreshStaffMessageViews();
+  if (activeAccount && !dialog.open && (page === "approvals" || page === "dashboard" && mayManage())) render(true);
+  else refreshStaffMessageViews();
   if (mayManage() && message && !message.read && !existing) notify("New message from " + message.from + ". Open Staff messages.");
 });
 document.addEventListener("submit", event => {

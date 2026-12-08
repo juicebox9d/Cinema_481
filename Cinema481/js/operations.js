@@ -187,40 +187,54 @@ function saveMove() {
   show.seedSeats = seededOccupied(show);
   show.moved = show.hall; show.hall = Number(chosenHall);
   if (chosenTime) { show.movedFrom = show.time; show.time = chosenTime; }
-  const request = db.requests.find(entry => entry.screen === show.id && entry.kind === "Screening" && entry.status === "Pending");
+  const request = db.requests.find(entry => entry.screen === show.id && entry.kind === "Screening" && ["Pending", "Needs details"].includes(entry.status));
   if (request) { request.status = "Resolved"; request.notes = "Moved to " + halls[show.hall].name + (chosenTime ? " at " + timeLabel(show.time): ""); }
   chosenTime = "";
   dialog.close(); schedulingDate = show.date; logEvent("Moved " + films[show.film].name + " to " + halls[show.hall].name + " · " + screenText(show)); openPage("screenings"); notify(`Screening moved to ${halls[show.hall].name} at ${timeLabel(show.time)}. Admissions updated.`);
 }
 function staffFault(id) {
-  const show = screenBy(id);
-  if (!show) return;
-  const film = films[show.film].name, room = halls[show.hall].name, time = timeLabel(show.time);
-  const suggested =`${room} is unavailable for ${film} at ${time}. Can you confirm a replacement theatre?`;
-  modal("Theatre unavailable",`<div class="stack"><p>${e(film)} at ${time} is affected by a projector fault.</p>
+  composeStaffMessage(id);
+}
+function composeStaffMessage(screeningId = "") {
+  if (!activeAccount || mayManage()) return;
+  const show = screenBy(screeningId);
+  const subject = show ? halls[show.hall].name + " unavailable" : "";
+  const suggested = show ? `${subject} for ${films[show.film].name} at ${timeLabel(show.time)}. Can you confirm a replacement theatre?` : "";
+  modal("Message supervisor", `<div class="stack">
+    ${show ? notice(films[show.film].name + " · " + screenText(show), "warn") : ""}
+    ${field("Subject", "staff-message-subject", subject, "text", 'maxlength="80" required')}
     <div><label class="field-label" for="staff-message-text">Message to supervisor</label>
-    <textarea id="staff-message-text" rows="4" maxlength="500">${e(suggested)}</textarea></div>
+    <textarea id="staff-message-text" rows="4" maxlength="500" required>${e(suggested)}</textarea></div>
+    ${show ? '<p class="small muted">The Supervisor can open this screening from your message.</p>' :
+      '<label class="device-toggle"><input type="checkbox" id="staff-message-review">Request supervisor review</label><p class="small muted">Select this if you need a decision in the Approval queue.</p>'}
     ${notice("", "bad", "staff-message-error")}</div>`,
-    button("Cancel", "close-dialog") + button("Send message to supervisor", "send-staff-message", id, {kind: "primary", glyph: "message"}));
+    button("Cancel", "close-dialog") + button("Send message to supervisor", "send-staff-message", screeningId, {kind: "primary", glyph: "message"}));
+  $(show ? "#staff-message-text" : "#staff-message-subject", dialog)?.focus();
 }
 function sendStaffMessage(screeningId) {
-  const input = $("#staff-message-text"), show = screenBy(screeningId);
-  if (!dialog.open || !input || !show) return;
-  const text = input.value.trim();
+  const input = $("#staff-message-text", dialog), subjectField = $("#staff-message-subject", dialog);
+  if (!activeAccount || mayManage() || !dialog.open || !input || !subjectField) return;
+  const text = input.value.trim(), subject = subjectField.value.trim();
+  if (!subject || subject.length > 80) {
+    fieldProblem("staff-message-subject", subject ? "Keep the subject to 80 characters." : "Enter a subject.", "staff-message-error");
+    return;
+  }
   if (!text || text.length > 500) {
     fieldProblem("staff-message-text", text ? "Keep the message to 500 characters.": "Enter a message for the supervisor.", "staff-message-error");
     return;
   }
   const sentAt = Date.now();
   const id = sentAt.toString(36) + "-" + crypto.getRandomValues(new Uint32Array(2)).join("-");
-  const subject = halls[show.hall].name + " unavailable";
   const item = {id, sentAt, subject, text, screeningId, from: role, read: false};
+  if ($("#staff-message-review", dialog)?.checked) {
+    item.request = {status: "Pending", detail: text, notes: ""};
+  }
   if (!storeStaffMessage(item)) {
     fieldProblem("staff-message-text", "Browser storage is unavailable. The message could not be sent.", "staff-message-error");
     return;
   }
   refreshStaffMessageViews();
-  modal("Message sent", notice("The message is now on the Supervisor dashboard.", "good"),
+  modal("Message sent", notice(item.request ? "The Supervisor can see your message in Staff messages and review your request in the Approval queue." : "The Supervisor can see your message in Staff messages.", "good"),
     button("Done", "close-dialog", "", {kind: "primary"}));
 }
 function orderedStaffMessages() {
@@ -241,30 +255,65 @@ function dashboardStaffMessage() {
     ${button("View message", "read-staff-message", message.id, {kind: "light slim"})}</section>`;
 }
 function staffMessageRows() {
-  const messages = orderedStaffMessages();
-  if (!messages.length) return '<p class="empty">No messages from staff yet.</p>';
+  const messages = orderedStaffMessages().filter(message => mayManage() || message.from === role);
+  if (!messages.length) return `<p class="empty">${mayManage() ? "No messages from staff yet." : "You haven’t sent any messages yet."}</p>`;
   return messages.map(message =>`<button type="button" class="notice-row staff-message-row" data-do="read-staff-message" data-id="${e(message.id)}">
     <span class="notice-icon">${icon("message")}</span><span class="staff-message-preview"><strong>${e(theatreWording(message.subject))}</strong>
     <small>${e(message.from)} · ${e(theatreWording(message.text))}</small></span>
-    ${message.read ? "": '<span class="message-unread">New</span>'}${icon("chevron")}</button>`).join("");
+    ${message.request ? status(message.request.status, approvalTone(message.request.status)) : ""}
+    ${mayManage() && !message.read ? '<span class="message-unread">New</span>' : ""}${icon("chevron")}</button>`).join("");
 }
 function staffMessagesView() {
-  return heading("Staff messages", "Read updates and questions from cinema staff.")
-    + panel("Inbox",`<div id="staff-message-list">${staffMessageRows()}</div>`, "", "flush");
+  return (mayManage()
+    ? heading("Staff messages", "Read updates from Ticket Staff and Guest Services.")
+    : heading("Messages to supervisor", "Send an update or check the outcome of a request.", button("Send message", "compose-staff-message", "", {kind: "primary", glyph: "message"})))
+    + panel(mayManage() ? "Inbox" : "Sent messages", `<div id="staff-message-list">${staffMessageRows()}</div>`, "", "flush");
 }
 function openStaffMessage(id) {
   const message = staffMessages.get(id);
-  if (!mayManage() || !message) return;
-  if (!message.read && storeStaffMessage({...message, read: true})) refreshStaffMessageViews();
+  if (!activeAccount || !message || (!mayManage() && message.from !== role)) return;
+  if (mayManage() && !message.read && storeStaffMessage({...message, read: true})) refreshStaffMessageViews();
   const show = screenBy(message.screeningId);
   const received = new Intl.DateTimeFormat("en-CA", {dateStyle: "medium", timeStyle: "short", timeZone: "America/Edmonton"}).format(message.sentAt);
+  const request = message.request;
+  const actions = button("Close", "close-dialog")
+    + (mayManage() && show ? button("Open affected screening", "edit-move", show.id, {kind: "slim", glyph: "screen"}) : "")
+    + (mayManage() && request ? button("Review request", "view-request", "message:" + id, {kind: "primary"}) : "")
+    + (!mayManage() && request?.status === "Needs details" ? button("Send more details", "message-more-details", id, {kind: "primary"}) : "");
   modal(theatreWording(message.subject),`<div class="stack"><p class="small muted">From ${e(message.from)} · ${e(received)}</p>
     ${show ?`<p><strong>${e(films[show.film].name)} · ${e(screenText(show))}</strong></p>`: ""}
-    <p class="staff-message-body">${e(theatreWording(message.text))}</p></div>`,
-    button("Close", "close-dialog") + (show ? button("Open affected screening", "edit-move", show.id, {kind: "primary", glyph: "screen"}): ""));
+    <p class="staff-message-body">${e(theatreWording(request?.detail || message.text))}</p>
+    ${request ? status(request.status, approvalTone(request.status)) : ""}
+    ${request?.notes ? notice("Supervisor note · " + request.notes) : ""}</div>`, actions);
+}
+function staffMessageDetails(id) {
+  const message = staffMessages.get(id);
+  if (!activeAccount || mayManage() || message?.from !== role || message.request?.status !== "Needs details") return;
+  modal("Send more details", `<div class="stack">${notice(message.request.notes)}
+    <div><label class="field-label" for="staff-message-text">Additional details</label>
+    <textarea id="staff-message-text" rows="4" maxlength="500"></textarea></div>
+    ${notice("", "bad", "staff-message-error")}</div>`,
+    button("Cancel", "read-staff-message", id) + button("Send details", "send-message-details", id, {kind: "primary"}));
+  $("#staff-message-text", dialog)?.focus();
+}
+function sendStaffMessageDetails(id) {
+  const message = staffMessages.get(id), text = $("#staff-message-text", dialog)?.value.trim();
+  if (!dialog.open || !activeAccount || mayManage() || message?.from !== role || message.request?.status !== "Needs details") return;
+  if (!text || text.length > 500) {
+    fieldProblem("staff-message-text", text ? "Keep the details to 500 characters." : "Enter the additional details.", "staff-message-error");
+    return;
+  }
+  const request = {...message.request, status: "Pending", detail: message.request.detail + "\n\nAdditional details: " + text};
+  if (!storeStaffMessage({...message, request, read: false})) {
+    fieldProblem("staff-message-text", "Browser storage is unavailable. The details could not be sent.", "staff-message-error");
+    return;
+  }
+  dialog.close();
+  refreshStaffMessageViews();
+  notify("Details sent. The request is back in the Approval queue.");
 }
 function refreshStaffMessageViews() {
-  if (!mayManage()) return;
+  if (!activeAccount) return;
   const openButton = document.activeElement?.closest('[data-do="read-staff-message"]');
   const badge = $("#staff-message-badge"), dashboardMessages = $("#dashboard-staff-messages"), list = $("#staff-message-list");
   if (badge) badge.outerHTML = messageBadge();
@@ -362,31 +411,63 @@ function clearShiftError() {
     $(id, dialog).removeAttribute("aria-describedby");
   }
 }
-function approvalsView() {
-  return heading("Approval queue", "Review staff requests and record the outcome.")
-    + panel("Staff requests", table(["Request", "Category", "Status", ""], db.requests.map((request, i) => [
-      `<strong>${e(theatreWording(request.title))}</strong>`, e(request.kind), status(request.status, request.status === "Pending" || request.status === "Needs details" ? "warn": request.status === "Declined" ? "bad": "good"),
-      button("View details", "view-request", i, {kind: "slim", extra:`aria-label="View details for ${e(theatreWording(request.title))}"`})
-    ])), "", "flush");
+function approvalTone(value) {
+  return value === "Declined" ? "bad" : ["Pending", "Needs details"].includes(value) ? "warn" : "good";
 }
-function viewRequest(i) {
-  const request = db.requests[i];
+function approvalEntries() {
+  const linked = orderedStaffMessages().filter(message => message.request).map(message => [
+    "message:" + message.id, {...message.request, title: message.subject, kind: message.from}
+  ]);
+  return [...linked, ...db.requests.map((request, index) => [String(index), request])];
+}
+function approvalsView() {
+  const entries = approvalEntries();
+  const awaiting = entries.filter(([, request]) => request.status === "Pending");
+  const rest = entries.filter(([, request]) => request.status !== "Pending");
+  const rows = [...awaiting, ...rest].map(([key, request]) => [
+    `<strong>${e(theatreWording(request.title))}</strong>`, e(request.kind), status(request.status, approvalTone(request.status)),
+    button("View details", "view-request", key, {kind: "slim", extra:`aria-label="View details for ${e(theatreWording(request.title))}"`})
+  ]);
+  return heading("Approval queue", "Review requests that need a decision. Read general updates in Staff messages.",
+    button("Staff messages", "go", "messages", {kind: "slim"}))
+    + panel("Staff requests · " + awaiting.length + " pending", table(["Request", "From or category", "Status", ""], rows), "", "flush");
+}
+function viewRequest(key) {
+  const request = approvalEntries().find(([id]) => id === String(key))?.[1];
   if (!mayManage() || !request) return;
   const completed = ["Approved", "Declined", "Resolved"].includes(request.status);
-  modal(theatreWording(request.title),`<div class="stack"><p>${e(theatreWording(request.detail))}</p><p>${status(request.status, completed ? "good": "warn")}</p>
-    <label class="field-label" for="decision-note">${completed ? "Recorded note": "Decision note (required)"}</label><textarea id="decision-note" maxlength="240" rows="3" ${completed ? "readonly": ""}>${e(completed ? theatreWording(request.notes): request.notes)}</textarea>${notice("", "bad", "decision-error")}
-    ${request.kind === "Screening" && !completed ? button("Open affected screening", "edit-move", request.screen, {glyph: "screen"}): ""}</div>`,
-    button("Close", "close-dialog") + (completed ? "": button("Ask for details", "decision", i + "|Needs details") + button("Decline", "decision", i + "|Declined", {kind: "danger"}) + button("Approve", "decision", i + "|Approved", {kind: "primary"})));
+  modal(theatreWording(request.title),`<div class="stack"><p class="staff-message-body">${e(theatreWording(request.detail))}</p><p>${status(request.status, approvalTone(request.status))}</p>
+    ${request.notes ? notice("Recorded note · " + request.notes) : ""}
+    ${completed ? "" : '<label class="field-label" for="decision-note">Decision note (required)</label><textarea id="decision-note" maxlength="240" rows="3"></textarea>'}${notice("", "bad", "decision-error")}
+    ${request.kind === "Screening" && !completed ? button("Open affected screening", "edit-move", request.screen, {glyph: "screen"}): ""}
+    ${request.caseId ? button("Open guest case", "open-case", request.caseId, {glyph: "message"}) : ""}</div>`,
+    button("Close", "close-dialog") + (completed ? "": button("Ask for details", "decision", key + "|Needs details") + button("Decline", "decision", key + "|Declined", {kind: "danger"}) + button("Approve", "decision", key + "|Approved", {kind: "primary"})));
 }
 function makeDecision(arg) {
-  if (!mayManage()) return;
-  const [index, outcome] = arg.split("|"), note = $("#decision-note").value.trim();
-  if (!note) { fieldProblem("decision-note", "Add a short note so staff know what to do next.", "decision-error"); return; }
-  const request = db.requests[index];
-  request.notes = note; request.status = outcome;
-  const item = guestCase(request.caseId);
-  if (item && item.status !== "Resolved") { item.managerNote = outcome + " · " + note; item.status = "Open"; }
-  dialog.close(); logEvent("Recorded decision for " + request.title + " · " + outcome); render(); notify("Decision recorded.");
+  if (!mayManage() || !dialog.open) return;
+  const [key, outcome] = arg.split("|"), note = $("#decision-note", dialog)?.value.trim();
+  const message = key.startsWith("message:") ? staffMessages.get(key.slice("message:".length)) : null;
+  const request = key.startsWith("message:") ? message?.request : db.requests[key];
+  if (!request || !["Pending", "Needs details"].includes(request.status) || !["Approved", "Declined", "Needs details"].includes(outcome)) return;
+  if (!note || note.length > 240) {
+    fieldProblem("decision-note", note ? "Keep the note to 240 characters." : "Add a short note so staff know what to do next.", "decision-error");
+    return;
+  }
+  if (message) {
+    if (!storeStaffMessage({...message, read: true, request: {...request, notes: note, status: outcome}})) {
+      fieldProblem("decision-note", "Browser storage is unavailable. The decision could not be saved.", "decision-error");
+      return;
+    }
+  } else {
+    request.notes = note;
+    request.status = outcome;
+    const item = guestCase(request.caseId);
+    if (item && item.status !== "Resolved") {
+      item.managerNote = outcome + " · " + note;
+      item.status = outcome === "Needs details" ? "Needs details" : "Open";
+    }
+  }
+  dialog.close(); logEvent("Recorded decision for " + (message?.subject || request.title) + " · " + outcome); render(); notify("Decision recorded.");
 }
 
 // End-of-shift cash check: compare the counted drawer with the float plus recorded cash sales.

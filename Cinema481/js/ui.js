@@ -63,7 +63,7 @@ function poster(index, cls = "") {
   const film = films[index];
   if (!film) return "";
   if (film.poster) {
-    return `<img class="poster ${cls}" src="posters/${encodeURIComponent(film.poster)}" alt="" width="68" height="92">`;
+    return `<img class="poster ${cls}" src="Cinema481/posters/${encodeURIComponent(film.poster)}" alt="" width="68" height="92">`;
   }
   const label = cls === "stage-title" ? film.posterTitle || film.name : film.mark;
   return `<span class="poster ${cls}" style="--poster-color:${film.posterColor}" aria-hidden="true"><span>${e(label)}</span></span>`;

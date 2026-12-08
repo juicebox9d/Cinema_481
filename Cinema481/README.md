@@ -1,7 +1,7 @@
 # Cinema Box Office
 
 Extract the entire ZIP and open `index.html` in a current browser such as Chrome
-or Edge. Keep `index.html`, `styles.css`, `js/` and `posters/` together. The demo
+or Edge. Keep `index.html`, `styles.css` and `Cinema481/` together. The demo
 uses plain HTML, CSS, JavaScript and system fonts. It runs offline without
 installing dependencies.
 
@@ -21,16 +21,16 @@ See [GitHub’s publishing instructions](https://docs.github.com/en/pages/gettin
 
 - `index.html` contains the page shell and loads the scripts in order.
 - `styles.css` controls layout, component styling, and print styles.
-- `js/state.js` defines training data, shared state, and browser storage.
-- `posters/` holds the artwork. To swap an image, upload the replacement and
-  update that film’s `poster` filename in `js/state.js` if the name changed.
-- `js/ui.js` provides shared controls, navigation, and rendering.
-- `js/programme.js` handles dashboard screenings, the film-title carousel and catalogue.
-- `js/ticket-sales.js`, `js/payments.js`, and `js/tickets.js` cover the sale and handoff.
-- `js/guest-services.js` handles admissions, ticket changes, cases, and equipment.
-- `js/operations.js` handles food handoff, analytics, and manager workflows.
-- `js/session.js` handles demo sign-in, role sessions, and the idle lock.
-- `js/main.js` registers event handlers and starts the workspace.
+- `Cinema481/js/state.js` defines training data, shared state, and browser storage.
+- `Cinema481/posters/` holds the artwork. To swap an image, upload the replacement and
+  update that film’s `poster` filename in `Cinema481/js/state.js` if the name changed.
+- `Cinema481/js/ui.js` provides shared controls, navigation, and rendering.
+- `Cinema481/js/programme.js` handles dashboard screenings, the film-title carousel and catalogue.
+- `Cinema481/js/ticket-sales.js`, `Cinema481/js/payments.js`, and `Cinema481/js/tickets.js` cover the sale and handoff.
+- `Cinema481/js/guest-services.js` handles admissions, ticket changes, cases, and equipment.
+- `Cinema481/js/operations.js` handles food handoff, analytics, and manager workflows.
+- `Cinema481/js/session.js` handles demo sign-in, role sessions, and the idle lock.
+- `Cinema481/js/main.js` registers event handlers and starts the workspace.
 
 ## Demo data
 

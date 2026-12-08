@@ -74,7 +74,7 @@ function payNow() {
 }
 function applyPromo() {
   const sale = order(); if (!canPromptPayment() || paidTotal() > 0) return;
-  if ((sale.promoTries || 0) >= 3) { paymentProblem("Too many invalid codes. Ask a manager to apply the promotion."); return; }
+  if ((sale.promoTries || 0) >= 3) { paymentProblem("Too many invalid codes. Ask a supervisor to apply the promotion."); return; }
   const code = ($("#promo-code", dialog)?.value || "").trim().toUpperCase();
   if (!code) { paymentProblem("Type a promo code first, for example STAR10.", "promo-code"); return; }
   if (!["STAR10", "MOVIE5"].includes(code)) { sale.promoTries = (sale.promoTries || 0) + 1; persist(); paymentProblem("That code isn\u2019t valid. Check the spelling or ask the customer to confirm it. " + (3 - sale.promoTries) + " tries left.", "promo-code"); return; }
@@ -188,11 +188,11 @@ function recordTender(method, amount, {change = 0, gift = "", splitPending = fal
   if (!canPromptPayment() || !["card", "cash", "gift"].includes(method) || !Number.isInteger(amount) || amount <= 0 || amount > remaining()) return false;
   if (sale.kind === "ticket") {
     if (!show || halls[show.hall].fault || !sale.seats.length) {
-      paymentProblem("This screening is unavailable. Ask a manager before taking payment."); return false;
+      paymentProblem("This screening is unavailable. Ask a supervisor before taking payment."); return false;
     }
     const taken = takenSeats(show.id), inventory = screenSeats(show);
     if (sale.seats.some(id => taken.has(id) || !inventory.includes(id))) {
-      paymentProblem("One or more seats are unavailable. Return to seat selection or ask a manager about the amount already paid."); return false;
+      paymentProblem("One or more seats are unavailable. Return to seat selection or ask a supervisor about the amount already paid."); return false;
     }
     if (sale.hearing && (!findReady() || !sale.seats.some(id => seatInfo(id).hearing))) {
       paymentProblem("Ask Guest Services to check a device and confirm a hearing-assist seat before taking payment."); return false;
@@ -203,6 +203,7 @@ function recordTender(method, amount, {change = 0, gift = "", splitPending = fal
   sale.method = method;
   sale.splitPending = splitPending;
   sale.uncertain = null;
+  if (method === "cash") recordTillCash(sale.id, amount);
   logEvent(methodNames[method] + " recorded · " + sale.id + " · " + dollars(amount));
   render(true);
   return true;

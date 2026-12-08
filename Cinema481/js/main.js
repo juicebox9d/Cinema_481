@@ -4,7 +4,7 @@
 
 const helpItems = [
   ["Find a movie", "Search by title or choose a showtime on the dashboard. Press Alt+M to open Movies and focus the search."],
-  ["Message a manager", "Open the theatre alert and choose Send message to manager. Sign in as Supervisor to see the message on the dashboard or in Staff messages. An open Supervisor tab in the same browser updates automatically."],
+  ["Message a supervisor", "Open the theatre alert and choose Send message to supervisor. Sign in as Supervisor to see the message on the dashboard or in Staff messages. An open Supervisor tab in the same browser updates automatically."],
   ["Pause a sale", "Use Save & pause order in the order summary. Open Saved orders and choose Resume. Press Alt+R to jump to Saved orders."],
   ["Check admission", "Choose Guest Services, open Admissions and enter the reference under the ticket QR code. T1042-H2 is a training ticket. Alt+V opens Admissions."],
   ["Print or show a ticket", "After payment, the print screen shows a demo QR and entry reference for each seat. Print ticket runs the demo print and shows confirmation."],
@@ -13,8 +13,10 @@ const helpItems = [
   ["Seat map key", "Each label in the key explains a seat color, symbol or pattern. The headphones and teal underline mean hearing assist."],
   ["Replace a hearing-assist device", "As Guest Services, open case C-101. Replace HA-04 with checked device HA-03. The old unit goes out of service and the loan stays with the booking."],
   ["Change tickets", "Look up T1046 under Change tickets, choose a movie, date and showtime, then choose replacement seats. Review any price difference before confirming. Use the replacement references for entry."],
+  ["Close the till", "As Supervisor, open Close till at the end of the shift. Enter the cash counted in the drawer and choose Compare. If it differs, recount, then record the discrepancy with a note; it becomes a case for review."],
+  ["Move a screening", "As Supervisor, open Screenings and choose Move. Only theatres that fit are selectable. If none is free at the booked time, the page suggests the nearest later showtime."],
   ["Lock the workspace",`The workspace locks after two idle minutes. Press Alt+L to demonstrate immediately. Use training PIN ${trainingPin} to resume.`],
-  ["Review screening demand", "As Manager, open Demand analytics, select a date, and compare occupancy by film and screening."]
+  ["Review screening demand", "As Supervisor, open Demand analytics, select a date, and compare occupancy by film and screening."]
 ];
 function helpResults() {
   const found = helpItems.filter(item => item.join(" ").toLowerCase().includes(helpQuery.trim().toLowerCase()));
@@ -33,7 +35,7 @@ function resetDemo() {
 const views = {
   dashboard, movies: moviesView, screening: screeningView, seats: seatsView, food: foodView, payment: paymentView, issued: issuedView, saved: savedView,
   admissions: admissionsView, bookings: comparisonView, cases: casesView, exchanges: exchangesView, devices: devicesView, device: deviceView, screenings: screeningsView, move: moveView,
-  schedule: scheduleView, employees: employeesView, access: accessView, approvals: approvalsView, messages: staffMessagesView, analytics: analyticsView, audit: auditView, help: helpView
+  schedule: scheduleView, employees: employeesView, access: accessView, approvals: approvalsView, messages: staffMessagesView, analytics: analyticsView, audit: auditView, till: tillView, help: helpView
 };
 function advance(stage) {
   if (stage === "seats" && activeScreen()?.date === showDay && !halls[activeScreen().hall].fault) openOrder(stage);
@@ -52,7 +54,7 @@ const actions = {
   "sign-out": signOut,
   new: kind => requestNew(kind), "start-screen": id => requestNew("ticket", id), "resume-active": resumeActive,
   "create-new": arg => createNew(...arg.split("|")), "resume-recent": resumeRecent,
-  "close-dialog": () => dialog.close(), pause: () => pauseSale(), restore,
+  "close-dialog": () => dialog.close(), pause: () => pauseDialog(), "pause-confirm": confirmPause, restore,
   "stage-film": changeStageFilm, "stage-step": arg => changeStageFilm(arg, true),
   "toggle-grid": () => { browseGrid = !browseGrid; movieQuery = ""; moviePage = 0; render(true); },
   "movie-page": delta => { moviePage += Number(delta); render(true); }, "select-film": id => selectFilm(Number(id)),
@@ -95,11 +97,12 @@ const actions = {
   "device-loan": loanDevice, "device-loan-confirm": confirmLoan, "device-replace": replaceDevice, "device-swap": confirmReplacement,
   admit, escalate: escalateComparison, device: id => { chosenDevice = id; openPage("device"); }, "device-state": setDeviceState,
   "device-test": deviceTest, "test-result": testResult, "device-support": deviceSupport, "save-support": saveSupport,
-  "move-filter": () => { moveFilter = !moveFilter; render(true); }, "edit-move": id => { if (dialog.open) dialog.close(); chosenMove = id; chosenHall = ""; openPage("move"); },
-  "pick-hall": id => { chosenHall = id; render(true); }, "staff-fault": staffFault, "confirm-move": verifyMove, "save-move": saveMove,
+  "move-filter": () => { moveFilter = !moveFilter; render(true); }, "edit-move": id => { if (dialog.open) dialog.close(); chosenMove = id; chosenHall = ""; chosenTime = ""; openPage("move"); },
+  "pick-hall": id => { chosenHall = id; chosenTime = ""; render(true); }, "pick-alt": arg => { [chosenHall, chosenTime] = arg.split("|"); render(true); }, "staff-fault": staffFault, "confirm-move": verifyMove, "save-move": saveMove,
   "send-staff-message": sendStaffMessage, "read-staff-message": openStaffMessage,
   "edit-access": id => { chosenEmployee = Number(id); openPage("access"); }, "save-access": saveAccess,
   week: delta => { calendarOffset = Number(delta) ? calendarOffset + Number(delta): 0; render(true); }, shift: shiftDialog, "save-shift": saveShift,
+  "till-close": () => closeTill(false), "till-case": () => closeTill(true), "till-recount": () => { tillResult = null; render(true); $("#till-count")?.focus(); }, "till-reset": () => { tillLog().closed = null; tillResult = null; tillCount = ""; persist(); render(true); },
   "view-request": viewRequest, decision: makeDecision, "reset-demo": resetDemo,
   "confirm-reset": () => { db = seed(); clearStaffMessages(); admission = {ref: "", screen: "0-0-1", result: null, error: "", unreadable: false}; comparison = {first: "BK-301", second: "BK-302", screen: "spider-first", show: false, error: ""}; pendingEdit = ""; calendarOffset = 0; moveFilter = false; scheduleQuery = ""; helpQuery = ""; persist(); dialog.close(); openPage("dashboard"); notify("Training records reset."); }
 };
@@ -116,6 +119,7 @@ document.addEventListener("input", event => {
   if (id === "audit-search") { auditQuery = value; $("#audit-rows").innerHTML = auditRows(); }
   if (id === "staff-search") { scheduleQuery = value; $("#schedule-table").innerHTML = scheduleTable(); }
   if (id === "shift-start" || id === "shift-end") clearShiftError();
+  if (id === "till-count") tillCount = value;
   if (id === "help-search") { helpQuery = value; $("#help-results").innerHTML = helpResults(); }
   if (event.target.closest?.('dialog[data-payment-prompt="true"]') && event.target.hasAttribute("aria-invalid")) {
     event.target.removeAttribute("aria-invalid"); event.target.removeAttribute("aria-describedby");
@@ -153,7 +157,7 @@ window.addEventListener("storage", event => {
 });
 document.addEventListener("submit", event => {
   if (!activeAccount) return;
-  const handlers = {"link-form": linkBooking, "admission-form": findTicket, "compare-form": compareBookings};
+  const handlers = {"link-form": linkBooking, "admission-form": findTicket, "compare-form": compareBookings, "till-form": compareTill, "pause-form": confirmPause};
   const handler = handlers[event.target.id];
   if (handler) { event.preventDefault(); handler(); }
 });
@@ -173,7 +177,7 @@ document.addEventListener("keydown", event => {
     return;
   }
   if (sessionLocked || dialog.open || !event.altKey || event.ctrlKey || event.metaKey) return;
-  const key = event.key.toLowerCase();
+  const key = (event.code || "").startsWith("Key") ? event.code.slice(3).toLowerCase(): event.key.toLowerCase();
   if (key === "m") {
     event.preventDefault();
     if (order()?.kind === "ticket" && !locked()) editStep("movies");
@@ -182,7 +186,7 @@ document.addEventListener("keydown", event => {
     $("#movie-search")?.focus();
   }
   if (key === "r") { event.preventDefault(); openPage("saved"); }
-  if (key === "v") { event.preventDefault(); openPage("admissions"); $("#admission-ref")?.focus(); }
+  if (key === "v") { event.preventDefault(); if (!serviceAccess()) { notify("Alt+V opens Admissions for Guest Services and Supervisors. Sign in with one of those roles."); return; } openPage("admissions"); $("#admission-ref")?.focus(); }
 });
 function startWorkspace() {
   loadWorkspace();

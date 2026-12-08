@@ -7,7 +7,7 @@ function issue() {
   if (!sale || sale.issued || sale.uncertain || remaining() !== 0 || !(sale.seats.length || countItems(sale.cart))) return;
   if (sale.kind === "ticket") {
     if (!activeScreen() || halls[activeScreen().hall].fault || sale.seats.some(id => takenSeats(sale.screen).has(id))) {
-      paymentProblem("The screening or seats changed after payment. Keep this payment and ask a manager to resolve the booking."); return;
+      paymentProblem("The screening or seats changed after payment. Keep this payment and ask a supervisor to resolve the booking."); return;
     }
     const ref = "T" + (++db.serial);
     db.bookings[ref] = {screen: sale.screen, seats: [...sale.seats], admitted: [], paid: seatTotal() - Math.min(seatTotal(), promoCents(sale)), hearing: sale.hearing, bookedAt: Date.now()};
@@ -16,6 +16,7 @@ function issue() {
   const foodDiscount = Math.max(0, promoCents(sale) - (sale.kind === "ticket" ? seatTotal(): 0));
   if (countItems(sale.cart)) db.foodOrders[sale.issued] = {items: {...sale.cart}, total: cartTotal(sale.cart) - foodDiscount, linked: sale.kind === "ticket" ? sale.issued: sale.linked, delivery: shelterText(sale), createdAt: Date.now()};
   db.lastIssued = {...structuredClone(sale), issuedAt: Date.now(), stage: "issued"};
+  for (const item of tillLog().entries) if (item.ref === sale.id) item.ref = sale.issued;
   logEvent("Order " + sale.issued + " issued, " + dollars(total()));
   openOrder("issued");
 }

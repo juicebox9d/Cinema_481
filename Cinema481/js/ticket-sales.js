@@ -68,6 +68,18 @@ function navigate(id) {
     } else requestNew(kind);
   } else openPage(id);
 }
+function pauseDialog() {
+  if (!canPauseOrder(order())) return;
+  modal("Pause order " + order().id,`<p class="small muted">Add a name or note so you can recognise this order in Saved orders. You can skip this.</p>
+    <form id="pause-form">${field("Customer name or note (optional)", "pause-note", order().note || "", "text", 'maxlength="60" autocomplete="off" placeholder="e.g. Priya, red jacket, wants aisle"')}</form>`,
+    button("Cancel", "close-dialog") + button("Save & pause order", "pause-confirm", "", {kind: "primary", glyph: "saved"}));
+  $("#pause-note", dialog)?.focus();
+}
+function confirmPause() {
+  const note = ($("#pause-note", dialog)?.value || "").trim();
+  if (order()) order().note = note;
+  dialog.close(); pauseSale();
+}
 function pauseSale(navigateToList = true) {
   if (!canPauseOrder(order())) return;
   const paused = structuredClone(order());
@@ -320,10 +332,10 @@ function linkBooking() {
 function savedView() {
   const rows = db.saved.map(sale => {
     const show = screenBy(sale.screen);
-    return [`<strong>${e(sale.id)}</strong>`, sale.kind === "ticket" ?`${e(films[sale.film].name)}<br><span class="small muted">${e(screenText(show))}</span>`: "Concessions",
+    return [`<strong>${e(sale.id)}</strong><br><span class="small muted">Paused ${sale.pausedAt ? clockLabel(sale.pausedAt): "—"}</span>`, sale.note ? e(sale.note): '<span class="muted">No note</span>', sale.kind === "ticket" ?`${e(films[sale.film].name)}<br><span class="small muted">${e(screenText(show))}</span>`: "Concessions",
       e(sale.seats.join(", ") || "—"), dollars(total(sale)), paymentStatus(sale), button("Resume", "restore", sale.id, {kind: "slim", extra:`aria-label="Resume ${e(sale.id)}"`})];
   });
   return heading("Saved orders", "Pick up where you paused. Seats and payment are checked before you continue.",
     order() && !order().issued ? button("Current order", "resume-active", "", {kind: "light"}): button("Start a sale", "new", "ticket", {kind: "primary"}))
-    + panel("Paused orders", rows.length ? table(["Draft", "Order", "Seats", "Total", "Payment", ""], rows, true): '<p class="empty">No paused orders. Use Save & pause order during a sale.</p>', "", "flush") +`<div class="page-actions">${button("Back to dashboard", "go", "dashboard", {glyph: "left"})}</div>`;
+    + panel("Paused orders", rows.length ? table(["Draft", "Customer note", "Order", "Seats", "Total", "Payment", ""], rows, true): '<p class="empty">No paused orders. Use Save & pause order during a sale.</p>', "", "flush") +`<div class="page-actions">${button("Back to dashboard", "go", "dashboard", {glyph: "left"})}</div>`;
 }

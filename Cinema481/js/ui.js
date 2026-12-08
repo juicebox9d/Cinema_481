@@ -63,7 +63,7 @@ function poster(index, cls = "") {
   const film = films[index];
   if (!film) return "";
   if (film.poster) {
-    return `<img class="poster ${cls}" src="Cinema481/posters/${encodeURIComponent(film.poster)}" alt="" width="68" height="92">`;
+    return `<img class="poster ${cls}" src="posters/${encodeURIComponent(film.poster)}" alt="" width="68" height="92">`;
   }
   const label = cls === "stage-title" ? film.posterTitle || film.name : film.mark;
   return `<span class="poster ${cls}" style="--poster-color:${film.posterColor}" aria-hidden="true"><span>${e(label)}</span></span>`;
@@ -86,18 +86,21 @@ function dataValue(value) { return value.trim().toUpperCase(); }
 const navGroups = [
   ["Counter", [["dashboard", "Dashboard", "home"], ["movies", "Ticket sales", "ticket"], ["concessions", "Food & drinks", "food"], ["saved", "Saved orders", "saved"]]],
   ["Guest services", [["cases", "Open cases", "message"], ["admissions", "Admissions", "scan"], ["exchanges", "Change tickets", "ticket"], ["bookings", "Seat disputes", "search"], ["devices", "Hearing-assist devices", "devices"]]],
-  ["Manager", [["messages", "Staff messages", "message"], ["screenings", "Screenings", "screen"], ["analytics", "Demand analytics", "chart"], ["audit", "Audit log", "log"], ["schedule", "Staff schedule", "calendar"], ["employees", "Employees", "people"], ["approvals", "Approval queue", "approval"]]]
+  ["Supervisor", [["messages", "Staff messages", "message"], ["screenings", "Screenings", "screen"], ["analytics", "Demand analytics", "chart"], ["till", "Close till", "cash"], ["audit", "Audit log", "log"], ["schedule", "Staff schedule", "calendar"], ["employees", "Employees", "people"], ["approvals", "Approval queue", "approval"]]]
 ];
-const labels = {dashboard: "Dashboard", movies: "Now showing", screening: "Screening", seats: "Seats", food: "Food & drinks", payment: "Review & pay", issued: "Order complete", concessions: "Food & drinks", saved: "Saved orders", admissions: "Admissions", cases: "Open cases", exchanges: "Change tickets", bookings: "Seat disputes", devices: "Hearing-assist devices", device: "Device details", messages: "Staff messages", screenings: "Screenings", move: "Move screening", schedule: "Staff schedule", employees: "Employees", access: "Permissions", approvals: "Approval queue", analytics: "Demand analytics", audit: "Audit log", help: "Help & shortcuts"};
+const labels = {dashboard: "Dashboard", movies: "Now showing", screening: "Screening", seats: "Seats", food: "Food & drinks", payment: "Review & pay", issued: "Order complete", concessions: "Food & drinks", saved: "Saved orders", admissions: "Admissions", cases: "Open cases", exchanges: "Change tickets", bookings: "Seat disputes", devices: "Hearing-assist devices", device: "Device details", till: "Close till", messages: "Staff messages", screenings: "Screenings", move: "Move screening", schedule: "Staff schedule", employees: "Employees", access: "Permissions", approvals: "Approval queue", analytics: "Demand analytics", audit: "Audit log", help: "Help & shortcuts"};
+const navKeys = {movies: "Alt+M", saved: "Alt+R", admissions: "Alt+V"};
 function navPage() {
   if (onSale()) return order()?.kind === "food" ? "concessions" : "movies";
   return ({move: "screenings", device: "devices", access: "employees"})[page] || page;
 }
 function drawNav() {
   const active = navPage();
-  const okGroup = {Counter: true, "Guest services": role !== "Ticket Staff", Manager: role === "Manager"};
+  const okGroup = {Counter: true, "Guest services": role !== "Ticket Staff", Supervisor: role === "Supervisor"};
   $("#navigation").innerHTML = navGroups.map(([group, links]) => {const ok = okGroup[group];
-    return `<div class="nav-group"><span class="nav-label">${group === "Manager" ? "Supervisor": group}${ok ? "": " (locked)"}</span>${links.map(([id, label, glyph]) =>`<button class="nav-link${ok ? "": " locked"}" ${ok ?`data-do="nav" data-id="${id}"`:`disabled aria-disabled="true" title="${group === "Manager" ? "Supervisors only": "Guest Services and Supervisors only"}"`} ${active === id ? 'aria-current="page"': ""}>${icon(glyph)}${label}${ok && id === "messages" ? messageBadge(): ""}${ok ? "": icon("lock")}</button>`).join("")}</div>`;}).join("");
+    const label = group === "Supervisor" ? "Supervisor": group;
+    if (!ok) return `<div class="nav-group"><span class="nav-label">${label} (locked)</span><p class="nav-locked-note">${icon("lock")} ${group === "Supervisor" ? "Supervisors only": "Guest Services and Supervisors only"}</p></div>`;
+    return `<div class="nav-group"><span class="nav-label">${label}</span>${links.map(([id, text, glyph]) =>`<button class="nav-link" data-do="nav" data-id="${id}" ${navKeys[id] ?`title="Shortcut ${navKeys[id]}" aria-keyshortcuts="${navKeys[id]}"`: ""} ${active === id ? 'aria-current="page"': ""}>${icon(glyph)}${text}${id === "messages" ? messageBadge(): ""}${navKeys[id] ?`<kbd class="nav-key">${navKeys[id]}</kbd>`: ""}</button>`).join("")}</div>`;}).join("");
   document.body.dataset.role = role;
   $("#account-role").textContent = activeAccount.label;
   $("#help-link").toggleAttribute("aria-current", page === "help");
@@ -109,7 +112,7 @@ function drawNav() {
 function openPage(next, focus = true) {
   if (!activeAccount) return;
   if (["admissions", "bookings", "cases", "exchanges", "devices", "device"].includes(next) && role === "Ticket Staff") { notify("Sign in as Guest Services or Supervisor to use this area."); return; }
-  if (["messages", "screenings", "move", "schedule", "employees", "access", "approvals", "analytics", "audit"].includes(next) && !mayManage()) {
+  if (["messages", "screenings", "move", "schedule", "employees", "access", "approvals", "analytics", "audit", "till"].includes(next) && !mayManage()) {
     notify("Sign in as Supervisor to manage this area.");
     return;
   }

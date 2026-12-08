@@ -5,7 +5,7 @@
 const demoAccounts = [
   {username: "ticketstaff", role: "Ticket Staff", label: "Ticket Staff"},
   {username: "guestservices", role: "Guest Services", label: "Guest Services"},
-  {username: "supervisor", role: "Manager", label: "Supervisor"}
+  {username: "supervisor", role: "Supervisor", label: "Supervisor"}
 ];
 const sessionKey = storageKey + ":session";
 let activeAccount = null, idleSession;
@@ -164,7 +164,7 @@ function setupIdleLock() {
   });
   document.addEventListener("keydown", ev => {
     if (!activeAccount) return;
-    if (ev.altKey && !ev.ctrlKey && ev.key.toLowerCase() === "l") {
+    if (ev.altKey && !ev.ctrlKey && (ev.code === "KeyL" || ev.key.toLowerCase() === "l")) {
       ev.preventDefault(); lockNow(); return;
     }
     arm();

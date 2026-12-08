@@ -80,9 +80,9 @@ function analyticsView() {
 }
 function auditRows() {
   const query = theatreWording(auditQuery.trim()).toLowerCase();
-  const items = db.audit.filter(item => [item.who, theatreWording(item.text)].join(" ").toLowerCase().includes(query));
+  const items = [...db.audit].sort((a, b) => b.t - a.t).filter(item => [item.who, theatreWording(item.text)].join(" ").toLowerCase().includes(query));
   return items.length ? table(["When", "Role", "Action"], items.map(item => [
-    e(new Intl.DateTimeFormat("en-CA", {month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/Edmonton"}).format(item.t)), e(item.who), e(theatreWording(item.text))
+    e(shortDate(today) + " · " + clockLabel(item.t)), e(item.who), e(theatreWording(item.text))
   ]), true): '<p class="empty">No matching activity.</p>';
 }
 function auditView() {
@@ -131,36 +131,66 @@ function screeningsView() {
     + panel("Theatre assignments", rows.length ? table(["Film", "Showtime", "Theatre", "Booked", "Status", ""], rows, true): '<p class="empty">No affected screenings.</p>',
       choice("Affected screenings", "move-filter", "", moveFilter, "warning"), "flush");
 }
+function moveOptions(show) {
+  // When no theatre is free at the booked time, suggest the nearest workable theatre and showtime.
+  const found = [];
+  for (const id of Object.keys(halls)) {
+    if (Number(id) === show.hall) continue;
+    for (let step = 1; step <= 16; step++) {
+      const minutes = timeMinutes(show.time) + step * 15;
+      if (minutes > 23 * 60) break;
+      const time = String(Math.floor(minutes / 60)).padStart(2, "0") + ":" + String(minutes % 60).padStart(2, "0");
+      if (moveCheck({...show, time}, id)[1] === "good") { found.push({id, time, minutes}); break; }
+    }
+  }
+  return found.sort((a, b) => a.minutes - b.minutes).slice(0, 3);
+}
 function moveView() {
   const show = screenBy(chosenMove);
   const current = halls[show.hall];
-  const selected = chosenHall ? moveCheck(show, chosenHall): null;
+  const target = chosenTime ? {...show, time: chosenTime}: show;
+  const selected = chosenHall ? moveCheck(target, chosenHall): null;
+  const anyFree = Object.keys(halls).some(id => Number(id) !== show.hall && moveCheck(show, id)[1] === "good");
   const rows = Object.entries(halls).map(([id, hall]) => {
     const [description, kind] = moveCheck(show, id);
-    return [`<strong>${hall.name}</strong>`,`${hall.capacity} seats`, status(description, kind),
-      Number(id) === show.hall ? "": choice(chosenHall === id ? "Selected": "Select", "pick-hall", id, chosenHall === id, "",`aria-label="Select ${hall.name}"`)];
+    const action = Number(id) === show.hall ? '<span class="small muted">Current</span>'
+      : kind === "good" ? choice(chosenHall === id && !chosenTime ? "Selected": "Select", "pick-hall", id, chosenHall === id && !chosenTime, "",`aria-label="Select ${hall.name}"`)
+      : '<span class="small muted">Not available</span>';
+    return [`<strong>${hall.name}</strong>`,`${hall.capacity} seats`, status(description, kind), action];
   });
+  const options = anyFree ? []: moveOptions(show);
+  const alternatives = anyFree ? "": panel("No theatre is free at " + timeLabel(show.time),
+    `<div class="stack"><p class="small">Every working theatre is busy or too small at this time. Choose the nearest later showtime that keeps all booked seats.</p>
+    ${options.length ? options.map(o => choice(`${halls[o.id].name} at ${timeLabel(o.time)}`, "pick-alt", o.id + "|" + o.time, chosenHall === o.id && chosenTime === o.time, "clock")).join("")
+      : notice("No theatre is free later today. Ask guests to change to another screening at Guest Services, or record the cancellation in the approval queue.", "warn") + `<div class="actions">${button("Open Change tickets", "go", "exchanges", {kind: "slim"})}${button("Open approval queue", "go", "approvals", {kind: "slim"})}</div>`}
+    <p class="small muted">Tickets stay valid. Guests who can't make the new time can change tickets at Guest Services.</p></div>`);
   return heading("Move screening", films[show.film].name + " · " + shortDate(show.date) + " · " + timeLabel(show.time), button("Back to screenings", "go", "screenings", {glyph: "left"}))
-    +`<div class="split">${panel("Theatre availability", table(["Theatre", "Capacity", "Status", ""], rows, true), "", "flush")}
+    +`<div class="split">${panel("Theatre availability at " + timeLabel(show.time), table(["Theatre", "Capacity", "Status", ""], rows, true), "", "flush")}
     <div class="stack">${panel("Screening details", detailsRows([["Current theatre", current.name], ["Booked seats", String(takenSeats(show.id).size)], ["Time", timeLabel(show.time)], ["Layout",`${current.rows.length} rows · ${current.capacity} seats`]]))}
-    ${panel("Relocation",`<div class="stack">${selected ? notice(selected[0], selected[1]): '<p class="small muted">Select a replacement. Seat assignments and payment stay with the screening.</p>'}
-    ${button("Confirm theatre change", "confirm-move", "", {kind: "primary", disabled: !selected || selected[1] !== "good"})}</div>`)}</div></div>`;
+    ${alternatives}
+    ${panel("Relocation",`<div class="stack">${selected ? notice(selected[1] === "good" && chosenTime ? `${halls[chosenHall].name} at ${timeLabel(chosenTime)} · same seats and access`: selected[0], selected[1]): '<p class="small muted">Select a replacement. Seat assignments and payment stay with the screening.</p>'}
+    ${button(chosenTime ? "Confirm theatre and time change": "Confirm theatre change", "confirm-move", "", {kind: "primary", disabled: !selected || selected[1] !== "good"})}</div>`)}</div></div>`;
 }
 function verifyMove() {
   const show = screenBy(chosenMove);
-  if (!mayManage() || moveCheck(show, chosenHall)[1] !== "good") return;
-  modal("Confirm theatre change",`<p>Move ${e(films[show.film].name)} from ${halls[show.hall].name} to ${halls[chosenHall].name} at ${timeLabel(show.time)}.</p>
-    <p>Admissions will show the new theatre. Existing seats and ticket references stay valid.</p>`,
+  const target = chosenTime ? {...show, time: chosenTime}: show;
+  if (!mayManage() || moveCheck(target, chosenHall)[1] !== "good") return;
+  modal(chosenTime ? "Confirm theatre and time change": "Confirm theatre change",`<p>Move ${e(films[show.film].name)} from ${halls[show.hall].name} at ${timeLabel(show.time)} to ${halls[chosenHall].name} at ${timeLabel(target.time)}.</p>
+    <p>Admissions will show the new ${chosenTime ? "theatre and time": "theatre"}. Existing seats and ticket references stay valid.</p>
+    ${chosenTime ? notice("Tell ticket holders about the new time. Guests who can't attend can change tickets at Guest Services.", "warn"): ""}`,
     button("Cancel", "close-dialog") + button("Move screening", "save-move", "", {kind: "primary"}));
 }
 function saveMove() {
   const show = screenBy(chosenMove);
-  if (!mayManage() || moveCheck(show, chosenHall)[1] !== "good") return;
+  const target = chosenTime ? {...show, time: chosenTime}: show;
+  if (!mayManage() || moveCheck(target, chosenHall)[1] !== "good") return;
   show.seedSeats = seededOccupied(show);
   show.moved = show.hall; show.hall = Number(chosenHall);
+  if (chosenTime) { show.movedFrom = show.time; show.time = chosenTime; }
   const request = db.requests.find(entry => entry.screen === show.id && entry.kind === "Screening" && entry.status === "Pending");
-  if (request) { request.status = "Resolved"; request.notes = "Moved to " + halls[show.hall].name; }
-  dialog.close(); schedulingDate = show.date; logEvent("Moved " + films[show.film].name + " to " + halls[show.hall].name + " · " + screenText(show)); openPage("screenings"); notify(`Screening moved to ${halls[show.hall].name}. Admissions updated.`);
+  if (request) { request.status = "Resolved"; request.notes = "Moved to " + halls[show.hall].name + (chosenTime ? " at " + timeLabel(show.time): ""); }
+  chosenTime = "";
+  dialog.close(); schedulingDate = show.date; logEvent("Moved " + films[show.film].name + " to " + halls[show.hall].name + " · " + screenText(show)); openPage("screenings"); notify(`Screening moved to ${halls[show.hall].name} at ${timeLabel(show.time)}. Admissions updated.`);
 }
 function staffFault(id) {
   const show = screenBy(id);
@@ -168,17 +198,17 @@ function staffFault(id) {
   const film = films[show.film].name, room = halls[show.hall].name, time = timeLabel(show.time);
   const suggested =`${room} is unavailable for ${film} at ${time}. Can you confirm a replacement theatre?`;
   modal("Theatre unavailable",`<div class="stack"><p>${e(film)} at ${time} is affected by a projector fault.</p>
-    <div><label class="field-label" for="staff-message-text">Message to manager</label>
+    <div><label class="field-label" for="staff-message-text">Message to supervisor</label>
     <textarea id="staff-message-text" rows="4" maxlength="500">${e(suggested)}</textarea></div>
     ${notice("", "bad", "staff-message-error")}</div>`,
-    button("Cancel", "close-dialog") + button("Send message to manager", "send-staff-message", id, {kind: "primary", glyph: "message"}));
+    button("Cancel", "close-dialog") + button("Send message to supervisor", "send-staff-message", id, {kind: "primary", glyph: "message"}));
 }
 function sendStaffMessage(screeningId) {
   const input = $("#staff-message-text"), show = screenBy(screeningId);
   if (!dialog.open || !input || !show) return;
   const text = input.value.trim();
   if (!text || text.length > 500) {
-    fieldProblem("staff-message-text", text ? "Keep the message to 500 characters.": "Enter a message for the manager.", "staff-message-error");
+    fieldProblem("staff-message-text", text ? "Keep the message to 500 characters.": "Enter a message for the supervisor.", "staff-message-error");
     return;
   }
   const sentAt = Date.now();
@@ -190,7 +220,7 @@ function sendStaffMessage(screeningId) {
     return;
   }
   refreshStaffMessageViews();
-  modal("Message sent", notice("The message is now on the Manager dashboard.", "good"),
+  modal("Message sent", notice("The message is now on the Supervisor dashboard.", "good"),
     button("Done", "close-dialog", "", {kind: "primary"}));
 }
 function orderedStaffMessages() {
@@ -246,7 +276,7 @@ function refreshStaffMessageViews() {
   }
 }
 function employeeData(index) {
-  return db.access[index] || {role: employees[index][1], allowed: employees[index][1] === "Manager" ? permissions.map((_, i) => i): [0, 1, 2, 3, 4]};
+  return db.access[index] || {role: employees[index][1], allowed: employees[index][1] === "Supervisor" ? permissions.map((_, i) => i): [0, 1, 2, 3, 4]};
 }
 function employeesView() {
   return heading("Employees", "Review staff roles and workspace permissions.", button("Staff schedule", "go", "schedule", {glyph: "calendar"}))
@@ -258,7 +288,7 @@ function accessView() {
   const [name] = employees[chosenEmployee], data = employeeData(chosenEmployee);
   return heading("Manage permissions", name, button("Back to employees", "go", "employees", {glyph: "left"}))
     +`<div class="split"><section class="panel stack">
-    ${select("Role", "employee-role", ["Ticket Staff", "Guest Services", "Manager"].map(role => [role, role]), data.role)}
+    ${select("Role", "employee-role", ["Ticket Staff", "Guest Services", "Supervisor"].map(role => [role, role]), data.role)}
     <fieldset style="border:0;padding:0;margin:0;min-width:0"><legend><h2>Allowed actions</h2></legend>
     <div class="fields">${permissions.map((label, i) =>`<label class="check-line"><input type="checkbox" name="permission" value="${i}" ${data.allowed.includes(i) ? "checked": ""}>${e(label)}</label>`).join("")}</div></fieldset>
     <div class="actions">${button("Save permissions", "save-access", "", {kind: "primary"})}${button("Cancel", "go", "employees")}</div></section>
@@ -275,13 +305,16 @@ function weekDays() { return Array.from({length: 7}, (_, i) => stepDate(weekStar
 function shiftValue(employee, date) {
   return db.shifts[`${employee}|${date}`] || (dateObject(date).getDay() === 0 ? "Off": (employee + dateObject(date).getDay()) % 2 ? "12:00–18:00": "09:00–15:00");
 }
+function shiftLabel(value) {
+  return value === "Off" ? "Off": value.split("–").map(t => timeLabel(t).replace(":00 ", " ")).join(" – ");
+}
 function scheduleTable() {
   const days = weekDays(), clean = scheduleQuery.trim().toLowerCase();
   const list = employees.map(([name], i) => [name, i]).filter(([name]) => name.toLowerCase().includes(clean));
   const weekdayFormat = {weekday: "short"}, dayFormat = {month: "short", day: "numeric"};
   if (!list.length) return '<p class="empty">No employees match this name.</p>';
   return `<table class="week"><thead><tr><th scope="col">Employee</th>${days.map(day =>`<th scope="col">${dateObject(day).toLocaleDateString("en-CA", weekdayFormat)}<br>${dateObject(day).toLocaleDateString("en-CA", dayFormat)}</th>`).join("")}</tr></thead>
-  <tbody>${list.map(([name, i]) =>`<tr><th scope="row">${name}</th>${days.map(day =>`<td>${button(shiftValue(i, day), "shift", i + "|" + day, {kind: "shift-cell slim", extra:`aria-label="${e(name + " " + shortDate(day) + ", " + shiftValue(i, day))}"`})}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  <tbody>${list.map(([name, i]) =>`<tr><th scope="row">${name}</th>${days.map(day =>`<td>${button(shiftLabel(shiftValue(i, day)), "shift", i + "|" + day, {kind: "shift-cell slim", extra:`aria-label="${e(name + " " + shortDate(day) + ", " + shiftLabel(shiftValue(i, day)))}"`})}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
 }
 function scheduleView() {
   const days = weekDays(), title = shortDate(days[0]) + " – " + shortDate(days[6]);
@@ -354,4 +387,80 @@ function makeDecision(arg) {
   const item = guestCase(request.caseId);
   if (item && item.status !== "Resolved") { item.managerNote = outcome + " · " + note; item.status = "Open"; }
   dialog.close(); logEvent("Recorded decision for " + request.title + " · " + outcome); render(); notify("Decision recorded.");
+}
+
+// End-of-shift cash check: compare the counted drawer with the float plus recorded cash sales.
+let tillCount = "", tillResult = null;
+function tillLog() {
+  db.till ??= sampleTill();
+  return db.till;
+}
+function tillExpected() {
+  const till = tillLog();
+  return till.float + till.entries.reduce((sum, item) => sum + item.amount, 0);
+}
+function clockLabel(t) {
+  return new Intl.DateTimeFormat("en-CA", {hour: "numeric", minute: "2-digit", hour12: true}).format(t).replace(/\s?a\.m\./, " AM").replace(/\s?p\.m\./, " PM");
+}
+function tillView() {
+  const till = tillLog(), expected = tillExpected();
+  const rows = [[`<span class="muted">Start of shift</span>`, "Opening float", "—", dollars(till.float)],
+    ...till.entries.map(item => [clockLabel(item.t), e(item.ref), e(item.who), dollars(item.amount)])];
+  let result = "";
+  if (till.closed) {
+    result = notice(till.closed.diff === 0 ? `Till closed at ${clockLabel(till.closed.t)}. Counted ${dollars(till.closed.counted)}, which matches the expected amount.`
+      : `Till closed at ${clockLabel(till.closed.t)} with a ${till.closed.diff < 0 ? "shortfall": "surplus"} of ${dollars(Math.abs(till.closed.diff))}. Case ${till.closed.caseId} records it for review.`, till.closed.diff === 0 ? "good": "warn")
+      + `<div class="actions">${button("Start a new count", "till-reset", "", {kind: "slim"})}</div>`;
+  } else if (tillResult) {
+    const {counted, diff} = tillResult;
+    result = diff === 0
+      ? notice(`Till balances. Expected ${dollars(expected)}, counted ${dollars(counted)}.`, "good") + `<div class="actions">${button("Close till", "till-close", "", {kind: "primary", glyph: "check"})}</div>`
+      : `<p class="cash-diff">${diff < 0 ? "Short by": "Over by"} ${dollars(Math.abs(diff))}</p>`
+        + notice(`Expected ${dollars(expected)}, counted ${dollars(counted)}. Recount the drawer first. If it still differs, check the cash sales listed and record the discrepancy so it can be reviewed with the staff on shift.`, "bad")
+        + `<div class="field-group"><label class="field-label" for="till-note">What you checked (required to record)</label><input class="field" id="till-note" maxlength="200" placeholder="e.g. Recounted twice. T1040 may have been given change for $100."></div><p id="till-note-error" class="notice bad" role="alert"></p>`
+        + `<div class="actions">${button("Recount", "till-recount", "", {kind: "slim"})}${button("Record discrepancy & close till", "till-case", "", {kind: "primary"})}</div>`;
+  }
+  return heading("Close till", "Count the cash drawer at the end of the shift and compare it with the recorded cash sales.")
+    + `<div class="split">${panel("Recorded cash · " + shortDate(today), table(["Time", "Order", "Role", "Amount"], rows, true)
+      + `<div class="kv"><span><strong>Expected in drawer</strong></span><span><strong>${dollars(expected)}</strong></span></div>`, "", "flush")}
+    <div class="stack">${panel("Count the drawer", `<div class="stack">${till.closed ? "": `<form id="till-form" class="stack">${field("Counted cash ($)", "till-count", tillCount, "text", 'inputmode="decimal" placeholder="e.g. 336.00" autocomplete="off"')}
+      <p id="till-error" class="notice bad" role="alert"></p><button class="btn primary" type="submit">Compare with recorded sales</button></form>
+      <p class="small muted">Training example: enter ${((expected - 1000) / 100).toFixed(2)} to see a $10.00 shortfall.</p>`}${result}</div>`)}</div></div>`;
+}
+function sampleTill() {
+  const now = Date.now();
+  return {float: 20000, closed: null, entries: [
+    {ref: "T1039", amount: 3600, who: "Ticket Staff", t: now - 4.5 * 3600000},
+    {ref: "F1037", amount: 1350, who: "Ticket Staff", t: now - 3.8 * 3600000},
+    {ref: "T1040", amount: 5400, who: "Ticket Staff", t: now - 2.6 * 3600000},
+    {ref: "T1041", amount: 2400, who: "Ticket Staff", t: now - 1.7 * 3600000},
+    {ref: "F1040", amount: 850, who: "Ticket Staff", t: now - 0.9 * 3600000}]};
+}
+function recordTillCash(ref, amount) {
+  tillLog().entries.push({ref, amount, who: role, t: Date.now()});
+}
+function compareTill() {
+  const raw = $("#till-count")?.value || "";
+  tillCount = raw;
+  const counted = toCents(raw);
+  if (!raw.trim()) { fieldProblem("till-count", "Enter the total cash counted in the drawer.", "till-error"); return; }
+  if (Number.isNaN(counted)) { fieldProblem("till-count", "Enter dollars and cents, for example 336.00.", "till-error"); return; }
+  tillResult = {counted, diff: counted - tillExpected()};
+  render(true);
+}
+function closeTill(withCase) {
+  const till = tillLog();
+  if (!tillResult || till.closed) return;
+  let caseId = "";
+  if (withCase) {
+    const note = ($("#till-note")?.value || "").trim();
+    if (!note) { fieldProblem("till-note", "Add a short note about what you checked.", "till-note-error"); return; }
+    const item = addGuestCase("cash", "", `Till ${tillResult.diff < 0 ? "short": "over"} by ${dollars(Math.abs(tillResult.diff))}. Expected ${dollars(tillExpected())}, counted ${dollars(tillResult.counted)}. ${note}`);
+    caseId = item.id;
+  }
+  till.closed = {t: Date.now(), counted: tillResult.counted, diff: tillResult.diff, caseId};
+  logEvent(`Till closed · counted ${dollars(tillResult.counted)} · ${tillResult.diff === 0 ? "balanced": (tillResult.diff < 0 ? "short ": "over ") + dollars(Math.abs(tillResult.diff))}`);
+  tillResult = null; tillCount = "";
+  persist(); render(true);
+  notify(withCase ? `Till closed. Discrepancy recorded as case ${caseId}.`: "Till closed and balanced.");
 }

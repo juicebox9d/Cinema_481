@@ -2,7 +2,7 @@
 
 // Guest cases, admissions, ticket changes and assistive devices.
 
-const caseKinds = {"seat": "Seat dispute", "entry": "Admission issue", "exchange": "Ticket exchange", "device": "Hearing-assist device", "other": "Other guest issue"};
+const caseKinds = {"seat": "Seat dispute", "entry": "Admission issue", "exchange": "Ticket exchange", "device": "Hearing-assist device", "cash": "Cash discrepancy", "other": "Other guest issue"};
 function sampleCases() {
   return [
     {id: "C-101", kind: "device", ref: "T1042", device: "HA-04", status: "Open", note: "Receiver has no sound. Guest is waiting for a checked replacement.", createdAt: Date.now() - 1200000},
@@ -40,9 +40,9 @@ function resolveGuestCase(item, note) {
 function caseQueue(items) {
   if (!items.length) return '<p class="empty">No cases in this list.</p>';
   return items.map(item =>`<button class="notice-row case-row" data-do="open-case" data-id="${e(item.id)}">
-    <span class="notice-icon ${item.status === "Waiting for manager" ? "warn": ""}">${icon(item.kind === "device" ? "devices": "message")}</span>
+    <span class="notice-icon ${item.status === "Waiting for supervisor" ? "warn": ""}">${icon(item.kind === "device" ? "devices": "message")}</span>
     <span><strong>${e(item.id)} · ${e(caseKinds[item.kind])}${item.ref ? " · " + e(item.ref): ""}</strong><small>${e(item.note)}</small></span>
-    ${status(item.status, item.status === "Resolved" ? "good": item.status === "Waiting for manager" ? "warn": "")}${icon("chevron")}</button>`).join("");
+    ${status(item.status, item.status === "Resolved" ? "good": item.status === "Waiting for supervisor" ? "warn": "")}${icon("chevron")}</button>`).join("");
 }
 function casesView() {
   const active = db.cases.filter(item => item.status !== "Resolved");
@@ -83,20 +83,20 @@ function openCase(id) {
   modal(caseKinds[item.kind] + " · " + id,`<div class="stack">
     ${detailsRows([["Status", status(item.status, active ? "warn": "good")], ["Booking", e(item.ref || "None")], ["Issue", e(item.note)]])}
     ${item.resolution ? notice("Outcome · " + item.resolution, "good"): ""}
-    ${item.managerNote ? notice("Manager note · " + item.managerNote): ""}
+    ${item.managerNote ? notice("Supervisor note · " + item.managerNote): ""}
     ${routes ?`<div class="actions">${routes}</div>`: ""}
     ${active ?`<div><label class="field-label" for="case-resolution">Resolution or handoff note</label>
       <textarea id="case-resolution" maxlength="280" rows="2"></textarea></div>${notice("", "bad", "case-error")}`: ""}</div>`,
-    button("Close", "close-dialog") + (active ? button(item.status === "Waiting for manager" ? "Manager notified": "Ask manager", "case-escalate", id, {disabled: item.status === "Waiting for manager"})
+    button("Close", "close-dialog") + (active ? button(item.status === "Waiting for supervisor" ? "Supervisor notified": "Ask supervisor", "case-escalate", id, {disabled: item.status === "Waiting for supervisor"})
       + button("Mark resolved", "case-resolve", id, {kind: "primary", glyph: "check"}): ""), true);
 }
 function recordCaseOutcome(id, escalate = false) {
   const item = guestCase(id);
-  if (!item || item.status === "Resolved" || (escalate && item.status === "Waiting for manager")) return;
+  if (!item || item.status === "Resolved" || (escalate && item.status === "Waiting for supervisor")) return;
   const note = $("#case-resolution").value.trim();
   if (!note) { fieldProblem("case-resolution", "Enter a short note about the action taken or help needed.", "case-error"); return; }
   if (escalate) {
-    item.status = "Waiting for manager";
+    item.status = "Waiting for supervisor";
     const linked = liveBooking(item.ref);
     db.requests.push({kind: "Guest case", caseId: id, title: id + " · " + caseKinds[item.kind], detail: item.note + " Handoff: " + note, screen: linked?.screen || "", status: "Pending", notes: ""});
   } else {
@@ -104,7 +104,7 @@ function recordCaseOutcome(id, escalate = false) {
   }
   logEvent((escalate ? "Escalated case ": "Resolved case ") + id);
   dialog.close(); render();
-  notify(escalate ? "The case is in the manager’s approval queue.": "Case " + id + " resolved.");
+  notify(escalate ? "The case is in the supervisor’s approval queue.": "Case " + id + " resolved.");
 }
 function caseComparison(id) {
   const item = guestCase(id);
@@ -137,7 +137,7 @@ function replacementSeats(show) {
 }
 function exchangeIssue(booking, target, seats) {
   if (!booking) return "Find an active booking first.";
-  if (booking.admitted.length) return "A seat on this booking was already admitted. Ask a manager to review the change.";
+  if (booking.admitted.length) return "A seat on this booking was already admitted. Ask a supervisor to review the change.";
   if (!target || target.id === booking.screen || target.date < today || halls[target.hall].fault) return "Choose an available replacement screening.";
   if (seats.length !== booking.seats.length) return "Choose one replacement seat for each original ticket.";
   const available = new Set(replacementSeats(target));
@@ -215,7 +215,7 @@ function exchangesView() {
       : notice("Training example · T1046 is an unused booking with two seats.")}</section>`;
   const headingHtml = heading("Change tickets", "Choose a different movie, date or showtime for an existing booking.", button("Back to admissions", "go", "admissions", {glyph: "left"}));
   if (!booking) return headingHtml +`<div class="ops-toolbar">${lookup}</div>`;
-  if (booking.admitted.length) return headingHtml +`<div class="split">${panel("Manager review required", notice(issue, "warn") +`<div class="actions form-actions">${button("Open a case", "new-case", "exchange|" + exchangeRef, {kind: "primary"})}</div>`)}${lookup}</div>`;
+  if (booking.admitted.length) return headingHtml +`<div class="split">${panel("Supervisor review required", notice(issue, "warn") +`<div class="actions form-actions">${button("Open a case", "new-case", "exchange|" + exchangeRef, {kind: "primary"})}</div>`)}${lookup}</div>`;
   const replacement =`<section class="panel stack" aria-label="Replacement screening">
     <h2 id="replacement-title" tabindex="-1">${target ? "Choose replacement seats": "Find a screening"}</h2>
     <details ${target ? "": "open"}><summary>${target ? "Choose a different screening": "Movie, date and showtime"}</summary>
@@ -269,6 +269,7 @@ function confirmExchange(quotedAmount) {
   db.bookings[newRef] = {...booking, screen: target.id, seats: [...exchangeSeats], admitted: [], paid: quote.price, previousRef: originalRef,
     exchangeSettlement: {amount, method, recordedAt: Date.now()}};
   booking.exchangedTo = newRef;
+  if (method === "cash" && amount > 0) recordTillCash(newRef, amount);
   for (const item of Object.values(db.foodOrders)) {
     if (item.done || item.linked !== originalRef) continue;
     item.linked = newRef;
@@ -307,7 +308,7 @@ function admissionsView() {
     +`<div class="split"><section class="panel stack"><div>
     ${select("Screening at this door", "door-screen", screeningOptions(), show.id)}</div>
     ${show.moved ? notice(`Screening moved to ${halls[show.hall].name}. Existing tickets remain valid.`, "good"): ""}
-    ${halls[show.hall].fault ? notice("Theatre is out of service. Check the new location with a manager.", "warn"): ""}
+    ${halls[show.hall].fault ? notice("Theatre is out of service. Check the new location with a supervisor.", "warn"): ""}
     ${admission.unreadable ? notice("QR code unreadable. Ticket validity is still unknown. Type the printed reference below.", "warn"): ""}
     <form id="admission-form" class="stack">
       ${field("Scan or type a ticket reference", "admission-ref", admission.ref, "text", 'autocomplete="off" maxlength="24" placeholder="e.g. T1042 or T1042-H2"')}
@@ -324,7 +325,7 @@ function admissionResult(ref, oneSeat) {
   const screeningMatch = matches ? left.length ? status("Valid for this screening", "good"): status("Already admitted", "warn") : status("Screening mismatch or unavailable", "bad");
   return panel(ref, detailsRows([["Cinema", e(cinema)], ["Screening", e(films[bookedShow.film].name)],
     ["Date & time", e(fullDate(bookedShow.date) + " · " + timeLabel(bookedShow.time))], ["Theatre", e(halls[bookedShow.hall].name)]])
-    +`<div class="section-rule">${matches ? "": notice(ticket.screen === door?.id ? "Wait for a manager to confirm the new theatre.": "This ticket belongs to a different screening. Direct the guest to the location and time listed above.", "warn")}${seats.map(id =>`<div class="summary-line"><span>Seat ${id}</span>${ticket.admitted.includes(id) ? status("Admitted", "good"): matches ? button("Admit " + id, "admit", ref + "|" + id, {kind: "primary slim"}): status("Entry not recorded")}</div>`).join("")}</div>`
+    +`<div class="section-rule">${matches ? "": notice(ticket.screen === door?.id ? "Wait for a supervisor to confirm the new theatre.": "This ticket belongs to a different screening. Direct the guest to the location and time listed above.", "warn")}${seats.map(id =>`<div class="summary-line"><span>Seat ${id}</span>${ticket.admitted.includes(id) ? status("Admitted", "good"): matches ? button("Admit " + id, "admit", ref + "|" + id, {kind: "primary slim"}): status("Entry not recorded")}</div>`).join("")}</div>`
     +`<div class="actions section-rule">${!matches && !halls[bookedShow.hall].fault ? button("Switch to booked screening", "door-match", ref, {kind: "light"}): ""}
     ${button("Show tickets", "codes", ref, {kind: "slim", glyph: "barcode"})}
     ${button("Change film, date or time", "open-exchange", ref, {kind: "light", disabled: ticket.admitted.length > 0})}
@@ -380,12 +381,12 @@ function compareResults() {
   const overlap = tickets[0].seats.filter(id => tickets[1].seats.includes(id));
   let next = "";
   if (matched.length === 1) next =`${matched[0]} matches the current screening. Verify that guest’s seat and refer the other guest to the box office for booking help.`;
-  else if (!matched.length) next = "Neither booking matches the current screening. Check the dates and ask a manager for help if needed.";
-  else next = overlap.length ? "Both bookings claim " + overlap.join(", ") + ". Ask a manager to review before moving either guest.": "Both bookings match the screening and list different seats.";
+  else if (!matched.length) next = "Neither booking matches the current screening. Check the dates and ask a supervisor for help if needed.";
+  else next = overlap.length ? "Both bookings claim " + overlap.join(", ") + ". Ask a supervisor to review before moving either guest.": "Both bookings match the screening and list different seats.";
   return panel("Booking comparison",`<div class="table-scroll"><table><thead><tr><th scope="col">Details</th>${refs.map((ref, i) =>`<th scope="col">${e(ref)}<br>${tickets[i].screen === comparison.screen ? status("Matches current screening", "good"): status("Different screening", "warn")}</th>`).join("")}</tr></thead>
     <tbody>${values.map(([label, a, b]) =>`<tr${a !== b ? ' class="match"': ""}><th scope="row">${label}</th><td>${e(a)}</td><td>${e(b)}</td></tr>`).join("")}</tbody></table></div>
     <div class="stack" style="padding:10px 12px">${notice(next, matched.length === 1 ? "good": "warn")}
-    <div class="actions">${button("Request manager help", "escalate", "", {kind: "light", glyph: "approval"})}${button("Open a case", "new-case", "seat|" + refs[0], {kind: "slim"})}</div></div>`, "", "flush");
+    <div class="actions">${button("Request supervisor help", "escalate", "", {kind: "light", glyph: "approval"})}${button("Open a case", "new-case", "seat|" + refs[0], {kind: "slim"})}</div></div>`, "", "flush");
 }
 function compareBookings() {
   const first = dataValue($("#compare-first").value), second = dataValue($("#compare-second").value);
@@ -401,13 +402,13 @@ function compareBookings() {
 }
 function escalateComparison() {
   const key = [comparison.first, comparison.second].sort().join("|");
-  if (db.comparisons[key] !== undefined) { notify("A manager request already exists for these bookings."); return; }
+  if (db.comparisons[key] !== undefined) { notify("A supervisor request already exists for these bookings."); return; }
   const show = screenBy(comparison.screen);
   db.comparisons[key] = db.requests.length;
   db.requests.push({kind: "Booking", title:`Seat dispute · ${comparison.first} and ${comparison.second}`,
     detail:`Compare these bookings against ${films[show.film].name}, ${screenText(show)}.`,
     refs: [comparison.first, comparison.second], screen: show.id, status: "Pending", notes: ""});
-  logEvent("Requested manager review for bookings " + comparison.first + " and " + comparison.second); notify("Manager request recorded.");
+  logEvent("Requested supervisor review for bookings " + comparison.first + " and " + comparison.second); notify("Supervisor request recorded.");
 }
 function deviceStatus(device) {
   if (device.state === "Issued") return status("With guest", "good");

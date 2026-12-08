@@ -7,7 +7,7 @@ const main = $("#main");
 const dialog = $("#dialog");
 const today = "2026-12-04";
 const cinema = "Cinema · Calgary";
-const storageKey = "cinema-box-office-v1";
+const storageKey = "cinema-box-office-v2";
 const trainingPin = "1234";
 const staffMessagePrefix = storageKey + ":staff-message:";
 const staffMessages = new Map();
@@ -81,7 +81,7 @@ const foodMenu = [
 ];
 const employees = [
   ["Abdul Khan", "Ticket Staff"], ["Baljot Singh", "Ticket Staff"], ["Aberaham Tesfaye", "Guest Services"],
-  ["Qasim Ahmed", "Guest Services"], ["Janet Campbell", "Manager"]
+  ["Qasim Ahmed", "Guest Services"], ["Janet Campbell", "Supervisor"]
 ];
 const permissions = ["Sell tickets", "Manage orders", "Verify admissions", "Compare bookings", "Manage devices", "Move screenings", "Manage staff", "Review requests"];
 const turnoverMinutes = 30;
@@ -117,7 +117,7 @@ function seed() {
     screens.push({id, film, date, time, hall, format, seedSold: sampleSales(film, date, time, hall, booked)});
   }
   const schedule = [
-    [[1, "16:00"], [1, "19:30"], [4, "22:00"]],
+    [[1, "16:00"], [1, "19:30"], [4, "22:15"]],
     [[3, "15:15"], [3, "19:00", "IMAX"], [3, "22:15", "IMAX"]],
     [[6, "15:30", "3D"], [6, "18:00"], [6, "20:30"]],
     [[7, "16:15"], [7, "19:45"], [6, "22:45"]],
@@ -142,9 +142,9 @@ function seed() {
     T1045: {screen: "4-0-1", seats: ["F7", "F8"], admitted: [], paid: 6000},
     T1046: {screen: "2-0-1", seats: ["C5", "C6"], admitted: [], paid: 3600}
   };
-  const pause = {...createOrder("ticket", "D-203"), film: 0, screen: "0-0-1", seats: ["F7", "F8"], stage: "seats", savedTotal: 3600};
+  const pause = {...createOrder("ticket", "D-203"), film: 0, screen: "0-0-1", seats: ["F7", "F8"], stage: "seats", savedTotal: 3600, note: "Couple at counter 2, wants aisle seats", pausedAt: Date.now() - 1500000};
   return {
-    screens, bookings, serial: 1046, draftSerial: 203, saved: [pause], active: null, foodOrders: {F1041: {items: {0: 1, 1: 2}, total: 1800, linked: "T1045", delivery: "Deliver to seats F7, F8"}, F1042: {items: {2: 1}, total: 1200, linked: "T1042", delivery: "Counter pickup"}}, audit: [{t: Date.now() - 5400000, who: "Manager", text: "Projector fault noted for Theatre 2"}, {t: Date.now() - 3600000, who: "Guest Services", text: "Hearing-assist device HA-03 passed its listening test"}, {t: Date.now() - 1800000, who: "Ticket Staff", text: "Order T1042 issued, $18.00"}], gift: {DEMO20: 2000, DEMO50: 5000},
+    screens, bookings, serial: 1046, draftSerial: 203, saved: [pause], active: null, foodOrders: {F1041: {items: {0: 1, 1: 2}, total: 1800, linked: "T1045", delivery: "Deliver to seats F7, F8"}, F1042: {items: {2: 1}, total: 1200, linked: "T1042", delivery: "Counter pickup"}}, audit: [{t: Date.now() - 5400000, who: "Supervisor", text: "Projector fault noted for Theatre 2"}, {t: Date.now() - 3600000, who: "Guest Services", text: "Hearing-assist device HA-03 passed its listening test"}, {t: Date.now() - 1800000, who: "Ticket Staff", text: "Order T1042 issued, $18.00"}], gift: {DEMO20: 2000, DEMO50: 5000},
     devices: {
       "HA-01": {battery: 0, test: "Not checked", state: "Needs charging", support: ""},
       "HA-02": {battery: 92, test: "Not checked", state: "Available", support: ""},
@@ -183,7 +183,7 @@ let movieQuery = "", moviePage = 0, showDay = today, currentSeat = "", seatFilte
 let pendingEdit = "", paymentError = "";
 let admission = {ref: "", screen: "0-0-1", result: null, error: "", unreadable: false};
 let comparison = {first: "BK-301", second: "BK-302", screen: "spider-first", show: false, error: ""};
-let chosenDevice = "HA-01", chosenMove = "6-0-0", moveFilter = false, chosenHall = "", chosenEmployee = 0, calendarOffset = 0, scheduleQuery = "", helpQuery = "";
+let chosenDevice = "HA-01", chosenMove = "6-0-0", moveFilter = false, chosenHall = "", chosenTime = "", chosenEmployee = 0, calendarOffset = 0, scheduleQuery = "", helpQuery = "";
 const order = () => db.active;
 const screenBy = id => db.screens.find(item => item.id === id);
 const activeScreen = () => screenBy(order()?.screen);
@@ -197,7 +197,7 @@ let printedRef = "", demandDate = today, schedulingDate = today, auditQuery = ""
 const remaining = () => total() - paidTotal();
 const locked = () => Boolean(paidTotal() || order()?.uncertain || order()?.issued);
 const canPauseOrder = sale => Boolean(sale && !sale.issued && (sale.film != null || sale.screen || sale.linked || countItems(sale.cart)));
-const mayManage = () => role === "Manager";
+const mayManage = () => role === "Supervisor";
 const mayHandOffFood = () => role === "Ticket Staff";
 const onSale = () => ["movies", "screening", "seats", "food", "payment", "issued"].includes(page);
 function persist() {
